@@ -470,6 +470,60 @@ test('periodic health checks detect broken Quick Tunnel only when local server i
   await mgr.shutdown();
 });
 
+test('health checks keep the current Quick Tunnel URL when public DNS lookup fails', async () => {
+  const spawned = [];
+  const downEvents = [];
+  const logs = [];
+
+  const mgr = createTunnelManager({
+    getCloudflaredBin: () => 'cloudflared',
+    useNamedTunnel: false,
+    getPort: () => 3010,
+    isServerOnline: () => true,
+    healthCheckIntervalMs: 5000,
+    healthGraceMs: 0,
+    healthFailureThreshold: 2,
+    allocationTimeoutMs: 5000,
+    spawn: () => {
+      const p = createFakeProcess(6500 + spawned.length);
+      spawned.push(p);
+      return p;
+    },
+    killTree: (p) => p.kill('SIGTERM'),
+    probeUrl: async (urlStr) => {
+      if (urlStr.startsWith('http://127.0.0.1:')) {
+        return { ok: true, statusCode: 200, authRejected: false };
+      }
+      return {
+        ok: false,
+        statusCode: 0,
+        authRejected: false,
+        error: 'getaddrinfo ENOTFOUND dns-test.trycloudflare.com'
+      };
+    },
+    onLog: (line) => logs.push(line),
+    onTunnelDown: (event) => downEvents.push(event)
+  });
+
+  mgr.start();
+  spawned[0].stderr.write('https://dns-test.trycloudflare.com\n');
+  await delay(10);
+
+  const first = await mgr.runHealthCheckNow();
+  const second = await mgr.runHealthCheckNow();
+
+  assert.equal(first.dnsResolutionError, true);
+  assert.equal(second.dnsResolutionError, true);
+  assert.equal(spawned.length, 1);
+  assert.equal(mgr.getState().status, 'online');
+  assert.equal(mgr.getState().url, 'https://dns-test.trycloudflare.com');
+  assert.equal(mgr.getState().healthFailures, 0);
+  assert.equal(downEvents.length, 0);
+  assert.ok(logs.some((line) => line.includes('keeping the current URL')));
+
+  await mgr.shutdown();
+});
+
 test('named tunnel mode preserves fixedPublicUrl across manual regenerate and crash recovery', async () => {
   const spawned = [];
   const readyEvents = [];

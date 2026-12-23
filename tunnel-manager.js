@@ -98,6 +98,10 @@ function parseTunnelCliOptions(argv = [], env = process.env) {
   };
 }
 
+function isDnsResolutionError(error) {
+  return /\b(?:ENOTFOUND|EAI_AGAIN|ENODATA|EAI_NODATA)\b/i.test(String(error || ''));
+}
+
 function isProcessExited(child) {
   return !child ||
     failedSpawnChildren.has(child) ||
@@ -456,8 +460,17 @@ function createTunnelManager(options = {}) {
         return { skipped: true, reason: 'local-unhealthy' };
       }
 
-      healthFailures += 1;
       const detail = remoteResult.error || `HTTP ${remoteResult.statusCode}`;
+      if (isDnsResolutionError(detail)) {
+        // A local DNS resolver failure does not prove that the tunnel process is dead.
+        // Keep the current Quick Tunnel URL and retry later instead of churning URLs.
+        healthFailures = 0;
+        onLog(`Public tunnel DNS lookup failed (${detail}); keeping the current URL and retrying after ${Math.round(interval / 1000)}s. Use [R] to renew manually if the issue persists.`);
+        scheduleNextHealthCheck(interval);
+        return { ok: false, retrying: true, dnsResolutionError: true, detail };
+      }
+
+      healthFailures += 1;
       if (healthFailures < healthFailureThreshold) {
         onLog(`Public tunnel probe failed (${detail}); confirming shortly...`);
         scheduleNextHealthCheck(Math.min(interval, healthConfirmDelayMs));

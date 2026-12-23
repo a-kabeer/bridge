@@ -3085,18 +3085,18 @@ function renderDashboard() {
     const reasonHint = tunnelRecoveryNotice.reason ? ` (${tunnelRecoveryNotice.reason})` : '';
     if (tunnelRecoveryNotice.isNamedTunnel) {
       const copyLine = tunnelRecoveryNotice.copied
-        ? (wide ? 'Fixed MCP URL is online and auto-copied.' : 'Fixed tunnel reconnected & copied.')
-        : (wide ? 'Fixed MCP URL is online (press [C] to copy).' : 'Fixed tunnel reconnected.');
+        ? 'Fixed MCP URL copied with [C].'
+        : (wide ? 'Fixed MCP URL is online (press [C] to copy).' : 'Fixed tunnel reconnected; press [C] to copy.');
       critical.push(`  ${C.voltBold}● TUNNEL RECONNECTED${C.reset} ${C.white}${wide ? `Previous tunnel dropped${reasonHint}. ${copyLine}` : copyLine}${C.reset}`);
       if (!tunnelRecoveryNotice.copied) {
-        critical.push(`    ${C.redBold}Copy URL manually:${C.reset} ${C.cyanBold}${tunnelRecoveryNotice.fullUrl}${C.reset}`);
+        critical.push(`    ${C.cyanBold}Press [C] to copy:${C.reset} ${C.cyanBold}${tunnelRecoveryNotice.fullUrl}${C.reset}`);
       }
     } else {
-      critical.push(`  ${C.voltBold}● NEW TUNNEL PROVISIONED${C.reset} ${C.white}${wide ? `Previous link went down${reasonHint}. Paste the new URL into your AI client.` : 'Old link went down. New URL ready!'}${C.reset}`);
+      critical.push(`  ${C.voltBold}● NEW TUNNEL READY${C.reset} ${C.white}${wide ? `Previous link went down${reasonHint}. New URL is ready; press [C] to copy.` : 'New URL ready; press [C] to copy.'}${C.reset}`);
       if (tunnelRecoveryNotice.copied) {
-        critical.push(`    ${C.cyanBold}Auto-copied:${C.reset} ${C.white}${middleEllipsis(tunnelRecoveryNotice.fullUrl, Math.max(12, barWidth - 18))}${C.reset}`);
+        critical.push(`    ${C.cyanBold}Copied with [C]:${C.reset} ${C.white}${middleEllipsis(tunnelRecoveryNotice.fullUrl, Math.max(12, barWidth - 18))}${C.reset}`);
       } else {
-        critical.push(`    ${C.redBold}Copy URL manually:${C.reset} ${C.cyanBold}${tunnelRecoveryNotice.fullUrl}${C.reset}`);
+        critical.push(`    ${C.cyanBold}Press [C] to copy:${C.reset} ${C.cyanBold}${tunnelRecoveryNotice.fullUrl}${C.reset}`);
       }
     }
     critical.push(`    ${C.voltBold}[C]${C.reset} ${C.white}Copy URL${C.reset}    ${C.voltBold}[R]${C.reset} ${C.white}New link${C.reset}    ${C.slate}[Esc] Dismiss${C.reset}`);
@@ -3375,6 +3375,9 @@ async function startBridge() {
     killTree,
     onLog: (line) => {
       pushLog(line);
+      if (/Public tunnel DNS lookup failed/.test(line) && !isNavigatingFolders && !isEstablishingTunnel) {
+        setFlash(`  ${C.redBold}● [DNS WARNING]${C.reset} ${C.white}Public hostname could not be resolved. Keeping the current link; press [R] to renew only if this persists.${C.reset}`, 12000);
+      }
       if (showLiveLogs && !isNavigatingFolders && !isEstablishingTunnel) renderDashboard();
     },
     onStateChange: (state) => {
@@ -3405,36 +3408,32 @@ async function startBridge() {
       const priorDownReason = tunnelDownReason;
       tunnelDownReason = '';
       const fullUrl = `${url}/mcp?token=${bridgeAuthToken}`;
-      const copied = copyToClipboard(fullUrl);
+      // Never mutate the user's clipboard during startup or automatic/manual tunnel recovery.
+      // The authenticated URL is copied only when the user explicitly presses [C].
       if (isRecovery && !isEstablishingTunnel) {
         tunnelRecoveryNotice = {
           reason: priorDownReason || 'tunnel dropped',
           fullUrl,
-          copied,
+          copied: false,
           isNamedTunnel: useNamedTunnel
         };
         if (useNamedTunnel) {
-          setFlash(`  ${C.voltBold}● [RECONNECTED]${C.reset} ${C.white}Fixed MCP URL is back online${copied ? ' and copied to clipboard!' : '.'}${C.reset}`, 8000);
-        } else if (copied) {
-          setFlash(`  ${C.voltBold}● [NEW TUNNEL PROVISIONED]${C.reset} ${C.white}Previous link went down. New MCP URL auto-copied!${C.reset}`, 10000);
+          setFlash(`  ${C.voltBold}● [RECONNECTED]${C.reset} ${C.white}Fixed MCP URL is back online. Press [C] to copy.${C.reset}`, 8000);
         } else {
-          setFlash(`  ${C.redBold}● [NEW TUNNEL — NO CLIPBOARD]${C.reset} ${C.white}Copy new URL: ${C.cyanBold}${fullUrl}${C.reset}`, 15000);
+          setFlash(`  ${C.voltBold}● [NEW TUNNEL READY]${C.reset} ${C.white}Previous link went down. New MCP URL is ready. Press [C] to copy.${C.reset}`, 10000);
         }
       } else if (isManual) {
         tunnelRecoveryNotice = null;
         if (useNamedTunnel) {
-          setFlash(`  ${C.voltBold}● [RECONNECTED]${C.reset} ${C.white}Fixed MCP URL reconnected${copied ? ' and copied to clipboard!' : '.'}${C.reset}`, 6000);
-        } else if (copied) {
-          setFlash(`  ${C.voltBold}● [NEW LINK COPIED]${C.reset} ${C.white}New ephemeral MCP URL loaded into clipboard! Paste into your AI client.${C.reset}`, 8000);
+          setFlash(`  ${C.voltBold}● [RECONNECTED]${C.reset} ${C.white}Fixed MCP URL reconnected. Press [C] to copy.${C.reset}`, 6000);
         } else {
-          setFlash(`  ${C.redBold}● [NO CLIPBOARD]${C.reset} ${C.white}Copy new URL manually: ${C.cyanBold}${fullUrl}${C.reset}`, 15000);
+          setFlash(`  ${C.voltBold}● [NEW LINK READY]${C.reset} ${C.white}New ephemeral MCP URL is ready. Press [C] to copy.${C.reset}`, 8000);
         }
-      } else if (copied) {
-        setFlash(
-          `  ${C.voltBold}● [COPIED]${C.reset} ${C.white}${useNamedTunnel ? 'Authenticated fixed MCP URL' : 'Authenticated MCP URL'} loaded into your clipboard! (Ctrl + V to paste)${C.reset}`
-        );
       } else {
-        setFlash(`  ${C.redBold}● [NO CLIPBOARD]${C.reset} ${C.white}Copy manually: ${C.cyanBold}${fullUrl}${C.reset}`, 15000);
+        setFlash(
+          `  ${C.voltBold}● [TUNNEL READY]${C.reset} ${C.white}${useNamedTunnel ? 'Authenticated fixed MCP URL' : 'Authenticated MCP URL'} is ready. Press [C] to copy.${C.reset}`,
+          8000
+        );
       }
       if (!isNavigatingFolders && !isEstablishingTunnel) renderDashboard();
     }
@@ -4153,6 +4152,7 @@ async function startBridge() {
         if (mcpTunnelUrl) {
           const fullUrl = `${mcpTunnelUrl}/mcp?token=${bridgeAuthToken}`;
           if (copyToClipboard(fullUrl)) {
+            if (tunnelRecoveryNotice) tunnelRecoveryNotice.copied = true;
             setFlash(`  ${C.voltBold}● [COPIED]${C.reset} ${C.white}Authenticated MCP URL copied to clipboard (token ${maskToken(bridgeAuthToken)}).${C.reset}`);
           } else {
             // No clipboard tool available: show the full URL once so it can be copied by hand.
