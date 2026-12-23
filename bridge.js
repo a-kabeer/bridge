@@ -3375,6 +3375,9 @@ async function startBridge() {
     killTree,
     onLog: (line) => {
       pushLog(line);
+      if (/Public tunnel DNS lookup failed/.test(line) && !isNavigatingFolders && !isEstablishingTunnel) {
+        setFlash(`  ${C.redBold}● [DNS WARNING]${C.reset} ${C.white}Public hostname could not be resolved. Keeping the current link; press [R] to renew only if this persists.${C.reset}`, 12000);
+      }
       if (showLiveLogs && !isNavigatingFolders && !isEstablishingTunnel) renderDashboard();
     },
     onStateChange: (state) => {
