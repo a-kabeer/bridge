@@ -506,7 +506,7 @@ test('health checks keep the current Quick Tunnel URL when public DNS lookup fai
   });
 
   mgr.start();
-  spawned[0].stderr.write('https://dns-test.trycloudflare.com\\n');
+  spawned[0].stderr.write('https://dns-test.trycloudflare.com\n');
   await delay(10);
 
   const first = await mgr.runHealthCheckNow();
