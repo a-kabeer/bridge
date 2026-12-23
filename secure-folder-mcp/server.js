@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// GEMINI_NEON_FILE_ONLY_PATCH_V1: hardened Gemini-only local file mode
 
 /**
  * Complete DeepSeek-Harness Powered Secure MCP Server
@@ -47,6 +48,7 @@ let httpPort = null;
 let authToken = process.env.BRIDGE_TOKEN || process.env.BRIDGE_AUTH_TOKEN || null;
 let noAuth = false;
 let disableShell = false;
+let geminiFileOnly = false;
 let approvalModeFromCli = null;
 let currentPlan = []; // dsh-plan-mode
 const fileBackups = new Map(); // dsh-atomic-write: path -> [previous_contents]
@@ -78,11 +80,19 @@ for (let i = 0; i < args.length; i++) {
     contextBudgetFromCli = parseInt(args[++i], 10);
   } else if (arg.startsWith('--context-budget=')) {
     contextBudgetFromCli = parseInt(arg.split('=')[1], 10);
+  } else if (arg === '--gemini-file-only') {
+    geminiFileOnly = true;
   } else if (arg === '--disable-shell') {
     disableShell = true;
   } else if (!arg.startsWith('-') && !rootDir) {
     rootDir = arg;
   }
+}
+
+if (geminiFileOnly) {
+  // File-only mode is a fail-closed profile: no shell and no sensitive-file bypass.
+  disableShell = true;
+  allowEnvFiles = false;
 }
 
 if (httpPort) {
@@ -1721,12 +1731,48 @@ RULES:
 9. Context: Bridge meters the tool output in this chat. When a tool result ends with "[Bridge context notice]", call "compact_context" with a thorough summary (goal, decisions, progress, next steps), then rely on that checkpoint instead of earlier output. If the user wants to continue earlier work in a new chat, call "resume_context" first.`;
 }
 
+const GEMINI_FILE_ONLY_ALLOWED_TOOLS = new Set([
+  "git_diff",
+  "git_status",
+  "inspect_dependencies",
+  "edit",
+  "read",
+  "write",
+  "str_replace_editor",
+  "edit_file",
+  "revert_file",
+  "plan_mode",
+  "manage_plan",
+  "compact_context",
+  "resume_context",
+  "get_current_project",
+  "list_directory",
+  "read_file",
+  "read_files",
+  "write_files",
+  "write_file",
+  "search_files",
+  "get_file_info",
+  "delete_file",
+  "bridge_instructions",
+  "resume_session"
+]);
+
+if (geminiFileOnly) {
+  for (let i = tools.length - 1; i >= 0; i--) {
+    if (!GEMINI_FILE_ONLY_ALLOWED_TOOLS.has(tools[i].name)) tools.splice(i, 1);
+  }
+}
+
 // ==========================================
 // 4. Tool Execution Handlers
 // ==========================================
 
 async function handleToolCall(name, args) {
   args = args || {};
+  if (geminiFileOnly && !GEMINI_FILE_ONLY_ALLOWED_TOOLS.has(name)) {
+    throw new Error(`Security Violation: tool "${name}" is disabled in Gemini file-only mode.`);
+  }
   const ctx = { approved: false }; // one approval covers the whole tool call
 
   switch (name) {
@@ -3015,6 +3061,11 @@ function startHttpServer(port) {
     }
 
     if (req.method === 'POST' && url.pathname === '/api/set-directory') {
+      if (geminiFileOnly) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'Project switching is disabled in Gemini file-only mode. Restart Bridge with the intended workspace.' }));
+        return;
+      }
       let body = '';
       req.on('data', chunk => {
         body += chunk;

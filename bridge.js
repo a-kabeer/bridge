@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// GEMINI_NEON_FILE_ONLY_PATCH_V1: hardened Gemini-only local file mode
 
 /**
  * =========================================================================
@@ -428,6 +429,7 @@ const bar = THIN_BAR;
 const thickBar = THICK_BAR;
 
 const isLaunchFromBat = process.argv.includes('--launch');
+const GEMINI_FILE_ONLY = process.argv.includes('--gemini-file-only');
 let tunnelCliOptions;
 try {
   tunnelCliOptions = parseTunnelCliOptions(process.argv.slice(2), process.env);
@@ -1257,11 +1259,15 @@ const APPROVAL_MODES = [
   { id: 'auto', key: '4', name: 'AUTO', short: 'asks if not undoable', desc: 'Bridge decides by risk: asks only for actions it cannot undo.' }
 ];
 const modeFromFlag = (process.argv.find(a => a.startsWith('--mode=')) || '').split('=')[1];
-let approvalMode = APPROVAL_MODES.some(m => m.id === modeFromFlag) ? modeFromFlag : (bridgeConfig.approvalMode || 'default');
+let approvalMode = GEMINI_FILE_ONLY ? 'review' : (APPROVAL_MODES.some(m => m.id === modeFromFlag) ? modeFromFlag : (bridgeConfig.approvalMode || 'default'));
 const modeInfo = (id) => APPROVAL_MODES.find(m => m.id === id) || APPROVAL_MODES[2];
 
 function setApprovalMode(id) {
   if (!APPROVAL_MODES.some(m => m.id === id)) return;
+  if (GEMINI_FILE_ONLY && id !== 'review') {
+    setFlash(`  ${C.redBold}● [LOCKED]${C.reset} ${C.white}Gemini file-only mode requires REVIEW approvals.${C.reset}`, 5000);
+    return;
+  }
   approvalMode = id;
   try { writeBridgeConfig({ approvalMode: id }); } catch (e) {}
   try { if (serverProcess && serverProcess.connected) serverProcess.send({ type: 'set-approval-mode', mode: id }); } catch (e) {}
@@ -1286,7 +1292,9 @@ function pushLog(line) {
 function startServerProcess() {
   serverStatus = serverRestarts > 0 ? 'restarting' : 'starting';
   serverStartedAt = Date.now();
-  const child = spawn(process.execPath, [serverScript, activeProjectDir, '--http', String(bridgePort), '--token', bridgeAuthToken, '--approval-mode', approvalMode], {
+  const serverArgs = [serverScript, activeProjectDir, '--http', String(bridgePort), '--token', bridgeAuthToken, '--approval-mode', approvalMode];
+  if (GEMINI_FILE_ONLY) serverArgs.push('--disable-shell', '--gemini-file-only');
+  const child = spawn(process.execPath, serverArgs, {
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'], // ipc channel carries delete/approval prompts
     windowsHide: true
   });

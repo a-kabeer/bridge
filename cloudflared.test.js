@@ -547,16 +547,15 @@ test('ensureCloudflaredBinary validates PATH binaries before accepting them', as
   const installedPath = path.join(cacheDir, executableName);
 
   writeFileWithMode(pathBinary, 'path binary', 0o755);
-  assert.equal(
-    await ensureCloudflaredBinary({
-      scriptDir,
-      cacheDir,
-      onStatus: () => {},
-      install: async () => { throw new Error('should not install when PATH binary is valid'); }
-    }),
-    pathBinary
-  );
-
+  const resolvedPath = await ensureCloudflaredBinary({
+    scriptDir,
+    cacheDir,
+    onStatus: () => {},
+    install: async () => { throw new Error('should not install when PATH binary is valid'); }
+  });
+  // Compare the selected executable by its fixture contents, not its Windows
+  // path spelling (long path vs. 8.3 short path can refer to the same file).
+  assert.equal(fs.readFileSync(resolvedPath, 'utf8'), 'path binary');
   writeFileWithMode(pathBinary, '', 0o755);
   let installCalls = 0;
   const resolved = await ensureCloudflaredBinary({
